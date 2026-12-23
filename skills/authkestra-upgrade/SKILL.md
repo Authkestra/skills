@@ -1,13 +1,38 @@
 ---
 name: authkestra-upgrade
-description: Upgrade existing Authkestra codebases across breaking releases through v0.15.1 - handling devsig profile v1, CredentialStore::claim_totp_step, SessionConfig::default CSPRNG keys, OP ClientRegistration allowed_audiences, Cedar PrincipalMapper colon encoding, dissolved RFC-001 crates, and ReproofRequirement enrolment. Use when upgrading Authkestra versions or fixing deprecated/broken APIs.
+description: Use when upgrading existing Authkestra codebases across breaking releases through v0.16.3 (jsonwebtoken 12, fallible jwt_secret/TokenManager::new, ed25519-dalek 3, SqlxReplayStore, authkestra-cli, devsig profile v1, claim_totp_step, SessionConfig keys, allowed_audiences, ReproofRequirement, or dissolved RFC-001 crates).
 ---
 
-# Upgrading Authkestra Through `v0.15.1`
+# Upgrading Authkestra Through `v0.16.3`
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
-## 1. Upgrading from `0.13` / `0.14` to `0.15` (`0.15.1`)
+## 1. Upgrading from `0.15` to `0.16` (`0.16.3`)
+
+### A. `jsonwebtoken 12` & Fallible HMAC Key Constructors (`0.16.0` Breaking, #455)
+`jsonwebtoken 12` rejects empty HMAC secrets, so `EncodingKey::from_secret` and `DecodingKey::from_secret` return `Result`. Authkestra propagates those errors instead of panicking:
+- **`EngineBuilder::jwt_secret(secret)`** now returns `Result<EngineBuilder<S, Configured<Arc<TokenManager>>>, AuthError>`. Chain `?` or `.expect("non-empty JWT secret")` before `.build()`.
+- **`TokenManager::new(secret, issuer)`** now returns `Result<Self, AuthError>` (`AuthError::Token` on an empty secret).
+- **`authkestra-ssf`** (`SetVerifier::builder(...).key(...)` and key resolvers) follows `jsonwebtoken 12`. Bump direct `jsonwebtoken` dependencies from `"11"` to `"12"` and handle the `Result` from `DecodingKey::from_secret(...)` / `EncodingKey::from_secret(...)`.
+
+### B. `ed25519-dalek 3` (`curve25519-dalek 5.1`, `0.16.0`, #455)
+Moves the workspace from `ed25519-dalek 2` to `3` to resolve `RUSTSEC-2026-0620` (AVX-512 backend in `curve25519-dalek 4.x`). If your crate depends on `ed25519-dalek` directly, upgrade `2 -> 3` and note that `pkcs8` no longer implies `alloc` (enable both features if needed).
+
+### C. `SqlxReplayStore` for `authkestra-devsig` (`0.16.1`, #460)
+Optional migration off `InMemoryReplayStore` for multi-instance or restart-safe device-signature replay protection: add `authkestra-store-sqlx = { version = "0.16", features = ["devsig", "postgres"] }` (or `"mysql"` / `"sqlite"`), call `SqlxReplayStore::new(pool).migrate().await?` at startup, and schedule periodic `cleanup_expired().await`.
+
+### D. `0.16.2` & `0.16.3` Releases (#463, #464, #467)
+- **`0.16.2`**: Migrated `authkestra-engine` direct RSA key parsing to `rsa 0.10` (Marvin Attack fix, #463) and upgraded `cedar-policy` to `4.16` (#464) with no public API change.
+- **`0.16.3`**: Shipped `authkestra-cli` (`ak`, #467), the interactive project scaffolder and feature configurator (`cargo install authkestra-cli`).
+
+### E. `0.15.2` OP & DevSig Interop (#450)
+- `EnrolRequest` accepts `role: Option<KeyRole>` (`authkestra::op::attestation::KeyRole`). The OP mints `att.role` server-side and rejects smuggled `attributes.role`.
+- Axum and Actix OP adapters return `403 {"error": "device_revoked"}` for `OpError::PrincipalRevoked` (RFC-014 §6).
+- Shared devsig conformance vectors moved to `crates/authkestra-devsig/conformance/devsig-profile-v1/`.
+
+---
+
+## 2. Upgrading from `0.13` / `0.14` to `0.15` (`0.15.1`)
 
 ### A. `authkestra-devsig` Profile v1 (`0.15.0` Breaking, #440)
 - **Refusal wire format**: Adapter refusal bodies changed from plain text (`"key_not_bound"`) to JSON `{"error":"<code>"}` (`application/json`) plus a `WWW-Authenticate: DeviceSignature error="<code>"` header on `401`.
@@ -32,7 +57,7 @@ Struct literals constructing `ClientRegistration` must include `allowed_audience
 
 ---
 
-## 2. Upgrading from `0.8` – `0.12` to `0.13+`
+## 3. Upgrading from `0.8` – `0.12` to `0.13+`
 
 ### A. Remove `"session"` and `"token"` Cargo Features
 In `0.13` (#375, #377), the `session` and `token` Cargo features were removed from both `authkestra` and `authkestra-engine` because session and token machinery are now compiled unconditionally into `authkestra-engine`.
@@ -82,7 +107,7 @@ If you implemented a custom `CredentialStore`, `delete_credential` now returns `
 
 ---
 
-## 3. Migrating Pre-RFC-001 Crates (`<= 0.5`)
+## 4. Migrating Pre-RFC-001 Crates (`<= 0.5`)
 
 Four crates were dissolved and merged into `authkestra-engine`:
 

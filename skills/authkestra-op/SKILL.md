@@ -5,7 +5,7 @@ description: Run an embedded OpenID Connect Provider (OP) and OAuth 2.0 Authoriz
 
 # Running an OpenID Connect Provider (`authkestra-op`)
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 `authkestra-op` turns your Rust binary into an OpenID Connect Provider (OP) and OAuth 2.0 Authorization Server. Enable `features = ["axum", "op"]` (or `["actix", "op"]`) on `authkestra`.
 
@@ -105,9 +105,14 @@ let app = Router::new()
     .with_state(OpState(op));
 ```
 
-## 6. Reference Examples (`authkestra-v0.15.1`)
+- **Role minting (`0.15.2+`, #450):** `EnrolRequest` accepts `role: Option<KeyRole>` (`authkestra::op::attestation::KeyRole::{Ambient, UserPresent}`). The OP mints `att.role` server-side and guards against client-smuggled `attributes.role`; `SecondFactorVerifier::verify` must authorize any caller-requested attributes/roles.
+- **Revoked principals (`0.15.2+`, #450):** Axum and Actix OP adapters return `403 {"error": "device_revoked"}` for `OpError::PrincipalRevoked` (RFC-014 §6).
+
+## 6. Reference Examples (`authkestra-v0.16.3`)
 
 - In-memory/Redis OP server: `crates/authkestra/examples/axum_op_server.rs`
 - SQLx-backed OP server: `crates/authkestra/examples/axum_op_server_sqlx.rs`
 - Device attestation OP: `crates/authkestra/examples/axum_op_server_attestation.rs`
 - Custom grant OP: `crates/authkestra/examples/axum_op_server_custom_grant.rs`
+- OIDC + DPoP + RFC 9470 step-up: `crates/authkestra/examples/axum_oidc_dpop_stepup.rs`
+- Device signature OP/RS interop: `crates/authkestra/examples/axum_devsig_interop.rs`

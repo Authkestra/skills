@@ -1,11 +1,11 @@
 ---
 name: authkestra-troubleshoot
-description: Troubleshoot runtime errors and unexpected behavior in Authkestra - rustls CryptoProvider panics, lost OAuth state cookies on callback, invalid_grant on OP token exchange, DPoP proof rejections, ReproofRequirement failures in tests, and JWT clock skew. Use when an Authkestra app compiles but panics or rejects valid authentication flows at runtime.
+description: Use when an Authkestra app compiles but panics or rejects valid authentication flows at runtime (rustls CryptoProvider panics, lost OAuth state cookies, invalid_grant on OP token exchange, DPoP rejections, jwt_secret/jsonwebtoken 12 errors, MCP -32602 token consumption, ReproofRequirement failures in tests, or JWT clock skew).
 ---
 
 # Troubleshooting Authkestra Runtime Issues
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 First: turn on `tracing` for `authkestra` at `debug` level (`RUST_LOG=info,authkestra=debug`). Every handler and branch in Authkestra emits structured `tracing` events explaining why a request was rejected.
 
@@ -70,6 +70,14 @@ First: turn on `tracing` for `authkestra` at `debug` level (`RUST_LOG=info,authk
       chrono::Utc::now().timestamp().to_string(),
   );
   ```
+
+### `AuthError::Token` from `TokenManager::new` or `EngineBuilder::jwt_secret` (`0.16.0+`)
+- **Cause**: `jsonwebtoken 12` (#455) rejects empty HMAC secrets instead of accepting `b""`.
+- **Fix**: Ensure your secret environment variable is non-empty and at least 32 bytes (256 bits) before passing it to `jwt_secret(...)` or `TokenManager::new(...)`, and propagate or unwrap the returned `Result`.
+
+### MCP returns `-32602` (`RPC_INVALID_PARAMS`), then retry fails with `-32004` (`RPC_TOKEN_REPLAY_OR_EXPIRED`)
+- **Cause**: Arguments failed RFC 8785 JCS round-trip validation (for example `{"x":1}` changed to `{"x":-0.0}`). Because `McpRouter` consumes the single-use execution token via `AtomicConsume` before validating arguments, the `-32602` failure also spends the token.
+- **Fix**: Request a fresh approval challenge with canonical JSON numbers and do not alter numeric formatting between the initial call and retry.
 
 ### Expired JWT test passes when it should fail
 - **Cause**: `TokenManager` and `ValidationConfig` allow 60 seconds of clock skew (`DEFAULT_LEEWAY_SECS`) by default.

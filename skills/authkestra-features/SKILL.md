@@ -5,7 +5,7 @@ description: Diagnose compiler errors in Authkestra caused by missing Cargo feat
 
 # Diagnosing Authkestra Compiler Errors: Cargo Features vs. Typestate
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 In Authkestra, two distinct mechanisms hide methods at compile time:
 1. **Cargo feature flags** (`#[cfg(feature = "...")]`)
@@ -25,13 +25,14 @@ Both surface as *"no method named `...` found"* or *"the trait bound `...: FromR
 | `no method named with_webauthn` or `with_totp` on `EngineBuilder` | Missing Cargo feature. | Add `"webauthn"` or `"totp"` to `authkestra` features in `Cargo.toml`. |
 | `unresolved import authkestra::mcp`, `policy`, or `ssf` (or `mcp_axum_router` / `ssf_axum_router` / `AuthPolicyGuard`) | Missing Cargo feature on facade (and `authkestra-axum`/`authkestra-actix` forwarding). Note that adding `"mcp"` alone without `"axum"` does not expose `authkestra::axum::mcp_axum_router` because the facade only forwards those sub-features to `authkestra-axum` / `authkestra-actix` when the framework feature is enabled. | Add `"mcp"`, `"policy"`, or `"ssf"` alongside `"axum"` (or `"actix"`) in `authkestra` features (also included in `"full"`). |
 | `unresolved import authkestra::store::memory` or `redis` | No storage feature enabled. | Note that `features = ["full"]` deliberately excludes storage backends! Add `"memory"`, `"redis"`, or `"sql-*"` explicitly. |
+| `no method named build found for enum Result<EngineBuilder<...>, AuthError>` (or type mismatch after `.jwt_secret(...)`) | In `0.16.0` (#455, `jsonwebtoken 12`), `EngineBuilder::jwt_secret(...)` and `TokenManager::new(...)` return `Result<_, AuthError>` because empty HMAC secrets are rejected. | Unwrap with `?` or `.expect("non-empty JWT secret")` before chaining `.build()`. |
 | `compile_error!("authkestra-engine needs a TLS backend...")` | `default-features = false` was set without choosing a TLS feature. | Enable either `"rustls-aws-lc-rs"` or `"rustls-no-provider"`. |
 
-## 2. Complete `authkestra` 0.15 Facade Feature Map
+## 2. Complete `authkestra` 0.16 Facade Feature Map
 
 ```toml
 [dependencies]
-authkestra = { version = "0.15", features = [
+authkestra = { version = "0.16", features = [
     # Web framework adapters
     "axum",           # authkestra-axum (macros, session, token, resource)
     # "actix",        # authkestra-actix (session, token, resource)
@@ -68,7 +69,14 @@ authkestra = { version = "0.15", features = [
 ] }
 ```
 
-## 3. Typestate Engine Aliases (`authkestra_engine::aliases`)
+## 3. Automatic Feature Rules (`ak features`)
+
+The `ak features` subcommand (`authkestra-cli`, `0.16.3+`, `cargo install authkestra-cli`) prints the exact `cargo add` command using these rules:
+- `actix` implies `macros` so `#[derive(ActixState)]` compiles.
+- `mcp` with a non-memory store (`redis`, `postgres`, `sqlite`, `mysql`) also enables `memory` for `McpRouter`'s ephemeral step-up challenge and execution stores.
+- `op` with a SQL backend requires the companion crate `authkestra-store-sqlx --features <driver>` (add `"devsig"` when using `SqlxReplayStore`).
+
+## 4. Typestate Engine Aliases (`authkestra_engine::aliases`)
 
 Never write raw `Engine<Configured<Arc<dyn SessionStore>>, Missing>` in your `AppState`. Use the three canonical aliases exported by `authkestra::core` / `authkestra_engine`:
 

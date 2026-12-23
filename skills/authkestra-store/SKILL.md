@@ -5,7 +5,7 @@ description: Implement or configure Authkestra storage traits (KvStore, AtomicCo
 
 # Authkestra Storage Traits & Custom Database Backends
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 Authkestra never enforces a user schema and **deliberately has no `UserStore` trait** — your application owns user and account tables. Authkestra persists only protocol and credential state through four families of traits.
 
@@ -16,12 +16,13 @@ Authkestra never enforces a user schema and **deliberately has no `UserStore` tr
 | Sessions, Magic Links, OTP, Enrolment Challenges, MCP Pending/Execution | `KvStore<T>` + atomicity traits (`SessionStore` is blanket-implemented for `KvStore<Session>`) | `MemoryStore<T>` (`features = ["memory"]`) | `RedisStore` (`features = ["redis"]`) | *None* (implement `KvStore` on your DB/ORM, or use Redis/Memory) |
 | Passkeys, TOTP, Recovery Codes | `CredentialStore` | `MemoryCredentialStore` (`features = ["memory"]`) | — | `SqlxCredentialStore` (`features = ["sql-postgres" \| "sql-mysql" \| "sql-sqlite"]` on `authkestra`) |
 | OIDC Provider (Clients, Auth Codes, Refresh Tokens, Device Codes, DPoP/Assertion JTIs) | `OpStore` (`CloneableOpStore`) | `CompositeOpStore` over `MemoryStore` | `authkestra_op::redis_store` (`features = ["op", "redis"]`) | `authkestra_store_sqlx::SqlxOpStore` (`authkestra-store-sqlx` crate, supports `begin_tx()`) |
+| Device Signature `jti` Replay (`authkestra-devsig`) | `ReplayStore` | `InMemoryReplayStore` (`features = ["devsig"]`) | — | `authkestra_store_sqlx::SqlxReplayStore` (`authkestra-store-sqlx` with `features = ["devsig", "postgres" \| "mysql" \| "sqlite"]`, `0.16.1+` #460) |
 
-> **Trap to avoid:** There is no generic `SqlKvStore` in `authkestra-engine` (it was removed in Epic #289). SQL in the main crate is specifically `SqlxCredentialStore` (for `CredentialStore`) and `authkestra-store-sqlx`'s `SqlxOpStore` (for `OpStore`).
+> **Trap to avoid:** There is no generic `SqlKvStore` in `authkestra-engine` (it was removed in Epic #289). SQL in the Authkestra workspace covers three concrete stores: `SqlxCredentialStore` (for `CredentialStore`), `authkestra-store-sqlx`'s `SqlxOpStore` (for `OpStore`), and `authkestra-store-sqlx`'s `SqlxReplayStore` (for `authkestra-devsig` `ReplayStore`).
 
 ## 2. Implementing Custom `KvStore` + Atomicity Traits
 
-When implementing storage against your own ORM (see `crates/authkestra-example-seaorm` and `crates/authkestra-example-diesel` at tag `authkestra-v0.15.1`), basic `get`/`set`/`delete` is **not** enough for single-use tokens or rate-limited OTPs:
+When implementing storage against your own ORM (see `crates/authkestra-example-seaorm` and `crates/authkestra-example-diesel` at tag `authkestra-v0.16.3`), basic `get`/`set`/`delete` is **not** enough for single-use tokens or rate-limited OTPs:
 
 1. **`KvStore<V>`**: `get(&self, key: &str)`, `set(&self, key: &str, value: V, ttl: Duration)`, `delete(&self, key: &str)`. (Note: `RedisStore::set` uses millisecond `PSETEX` and deletes on zero TTL.)
 2. **`AtomicConsume<V>`** (Required for Magic Links, Auth Codes, PKCE states, Enrolment Challenges, MCP challenges/execution tokens):
@@ -61,13 +62,35 @@ pub trait CredentialStore: Send + Sync {
 - **Grant Hooks (`0.15+`)**: `handle_authorization_code_grant`, `handle_refresh_token`, and `handle_custom_grant` are defaulted trait methods you can override to stamp custom claims or customize refresh rotation without forking.
 - **SQLx Transactions**: `SqlxOpStore::begin_tx()` returns a transaction-scoped store whose `.as_mut()` exposes the live SQLx connection so app writes and OP writes commit atomically.
 
-## 5. Validating with `authkestra-store-testsuite`
+## 5. SQL-Backed Replay Store for `authkestra-devsig` (`0.16.1+`, #460)
+
+For multi-instance or restart-safe device-signature replay protection, use `authkestra_store_sqlx::SqlxReplayStore` (`authkestra-store-sqlx = { version = "0.16", features = ["devsig", "postgres"] }`, or `"mysql"` / `"sqlite"`):
+
+```rust
+use authkestra_store_sqlx::SqlxReplayStore;
+use std::sync::Arc;
+
+let replay_store = SqlxReplayStore::new(pool);
+// Creates `authkestra_devsig_replay` across Postgres, MySQL, or SQLite.
+replay_store.migrate().await?;
+
+// Schedule periodic pruning of expired `jti` rows:
+let _removed = replay_store.cleanup_expired().await?;
+
+let devsig = DevSig::builder()
+    .config(verifier_config)
+    .jwks(jwks)
+    .replay_store(Arc::new(replay_store))
+    .build();
+```
+
+## 6. Validating with `authkestra-store-testsuite`
 
 Never ship a custom store without running the official conformance suite against it in your `#[tokio::test]` module:
 
 ```toml
 [dev-dependencies]
-authkestra-store-testsuite = "0.15"
+authkestra-store-testsuite = "0.16"
 ```
 
 It tests concurrent `consume` races, TTL expiry, `AtomicDecrement` under contention, `CredentialStore::delete_credential` single-winner semantics, and TOTP step claims.

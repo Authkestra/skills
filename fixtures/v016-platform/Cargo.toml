@@ -1,0 +1,18 @@
+[package]
+name = "v016-platform"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Stands alone so CI builds it independently from crates.io.
+[workspace]
+
+[dependencies]
+authkestra = { version = "0.16", features = ["axum", "memory", "op", "devsig", "mcp", "policy", "ssf", "resource"] }
+authkestra-store-sqlx = { version = "0.16", features = ["devsig", "sqlite"] }
+axum = "0.8"
+jsonwebtoken = "12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
