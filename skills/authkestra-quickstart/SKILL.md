@@ -5,12 +5,14 @@ description: Add Authkestra authentication to a Rust axum or actix-web applicati
 
 # Adding Authkestra to a Rust app
 
-Targets `authkestra` **0.15.x** (`0.15.1`). For older code — especially anything upgrading from `0.13` / `0.14`, importing `authkestra-core`,
+Targets `authkestra` **0.16.x** (`0.16.3`). For older code — especially anything upgrading from `0.13` / `0.14` / `0.15`, importing `authkestra-core`,
 `authkestra-flow`, `authkestra-token`, `authkestra-session`, or enabling the removed `"session"` /
 `"token"` Cargo features — use the `authkestra-upgrade` skill first.
 
 Work through the five steps in order. Each one constrains the next, and skipping ahead produces
 compiler errors that look unrelated to their cause.
+
+> **Optional scaffolding with `ak` CLI (`authkestra-cli`):** Shipped in `0.16.3` (`cargo install authkestra-cli`), `ak` scaffolds `Cargo.toml`, `src/auth.rs`, and `.env.example` directly (`ak new <name>`, `ak init`, `ak add`, `ak features`; see [docs.authkestra.com/guides/cli](https://docs.authkestra.com/guides/cli/)). Manual Cargo wiring below always works directly.
 
 ## 1. Pick the facade features
 
@@ -19,7 +21,7 @@ storage backends behind feature flags:
 
 ```toml
 [dependencies]
-authkestra = { version = "0.15", features = ["axum", "memory", "github"] }
+authkestra = { version = "0.16", features = ["axum", "memory", "github"] }
 ```
 
 | Feature Category | Features | Gives you |
@@ -65,7 +67,9 @@ Cargo features are additive, so one crate anywhere in the graph enabling `rustls
 `Authkestra<S, T>` is a type alias for `Engine<S, T>`, and both type parameters default to `Missing`.
 This is deliberate: **methods do not exist until their prerequisite is supplied.** `create_session`
 and `axum_router()` are absent until `.session_store(...)` is set; `axum_router_stateless()` and
-`AuthToken` are absent until `.jwt_secret(...)` or `.token_manager(...)` is set.
+`AuthToken` are absent until `.jwt_secret(...)` or `.token_manager(...)` is set. In `0.16.0+`
+(`jsonwebtoken 12`), `.jwt_secret(...)` and `TokenManager::new(...)` return `Result<_, AuthError>`
+because empty HMAC secrets are rejected — chain `?` or `.expect(...)` before `.build()`.
 
 ```rust
 use authkestra::core::{AkWebAppEngine, OAuth2Flow, SessionStore};
@@ -96,7 +100,8 @@ Authkestra never enforces a schema. Data access is defined entirely by traits �
 - **Prototyping**: `MemoryStore` (`features = ["memory"]`).
 - **Redis**: `RedisStore` (`features = ["redis"]`).
 - **SQL**: `SqlxCredentialStore` (`features = ["sql-postgres" | "sql-mysql" | "sql-sqlite"]`) for
-  credentials, and `authkestra-store-sqlx` (`SqlxOpStore`) for OP tables.
+  credentials, and `authkestra-store-sqlx` for `SqlxOpStore` (OP tables) and `SqlxReplayStore`
+  (`0.16.1+`, `features = ["devsig", "postgres" | "mysql" | "sqlite"]` for `authkestra-devsig` replay protection).
 - **Your own database or ORM**: implement the traits yourself — use the `authkestra-store` skill,
   which also covers validating the implementation against `authkestra-store-testsuite`.
 
@@ -124,10 +129,10 @@ deployment horizontally scalable with no shared session state during the handsha
 call: create one `SessionConfig` and share it, or pass a shared key via `SessionConfig::new(key)`
 when multiple replicas or restarts must decrypt each other's OAuth state cookies.
 
-## Runnable examples (`authkestra-v0.15.1`)
+## Runnable examples (`authkestra-v0.16.3`)
 
 Every example lives under `crates/authkestra/examples/` in
-<https://github.com/Authkestra/authkestra/tree/authkestra-v0.15.1/crates/authkestra/examples>:
+<https://github.com/Authkestra/authkestra/tree/authkestra-v0.16.3/crates/authkestra/examples>:
 
 | Goal | Command |
 | --- | --- |
@@ -141,6 +146,9 @@ Every example lives under `crates/authkestra/examples/` in
 | Resource server (`Guard`) | `cargo run -p authkestra --example axum_resource_server_strategy --all-features` |
 | Embedded OpenID Provider (OP) | `cargo run -p authkestra --example axum_op_server_sqlx --all-features` |
 | Device signatures (`devsig`) | `cargo run -p authkestra --example axum_devsig --all-features` |
+| OIDC + DPoP + RFC 9470 step-up | `cargo run -p authkestra --example axum_oidc_dpop_stepup --all-features` |
+| Full passwordless HTTP flows | `cargo run -p authkestra --example axum_passwordless_server --all-features` |
+| Device signature OP/RS interop | `cargo run -p authkestra --example axum_devsig_interop --all-features` |
 | MCP AI agent server smoke test (`mcp`; exits after 50 ms unless you replace its task abort with `axum::serve`) | `cargo run -p authkestra --example axum_mcp_server --all-features` |
 
 ## Where to go next
@@ -154,5 +162,6 @@ Every example lives under `crates/authkestra/examples/` in
 | Run your own identity provider (OP) | `authkestra-op` |
 | Validate tokens, step-up challenges, Cedar, SSF at an API edge | `authkestra-resource-server` |
 | Passkeys, TOTP, Magic Link, OTP, Recovery Codes, `devsig` | `authkestra-mfa` |
-| Upgrading from older versions (`<= 0.14`) | `authkestra-upgrade` |
+| Keep `.env` and `.mcp.json` secrets in the OS keyring (`akv`) | `authkestra-vault` |
+| Upgrading from older versions (`<= 0.15`) | `authkestra-upgrade` |
 | Runtime panics, lost state, clock skew | `authkestra-troubleshoot` |

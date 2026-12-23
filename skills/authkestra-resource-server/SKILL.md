@@ -5,7 +5,7 @@ description: Protect Rust Axum or Actix-web API endpoints with Authkestra Resour
 
 # Protecting APIs with `authkestra-resource`, `policy`, and `ssf`
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 Enable `features = ["axum", "resource"]` (or `["actix", "resource"]`) on `authkestra` to validate external OIDC/OAuth2 JWTs via `Guard<I>` and `JwtStrategy<I>`. Add `"policy"` for Cedar ABAC authorization or `"ssf"` for OpenID CAEP / RFC 8935 continuous session revocation.
 
@@ -13,7 +13,7 @@ Enable `features = ["axum", "resource"]` (or `["actix", "resource"]`) on `authke
 
 ```rust
 use authkestra::axum::{Auth, AxumState};
-use authkestra_resource::{jwt::JwtStrategy, jwt::ValidationConfig, Guard};
+use authkestra::resource::{jwt::JwtStrategy, jwt::ValidationConfig, Guard};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -81,7 +81,7 @@ Enforce `acr_values` and/or `max_age` either globally on `JwtStrategy::with_step
 
 ```rust
 use authkestra::axum::resource_refusal_response;
-use authkestra_resource::{AuthScheme, StepUpRequirement};
+use authkestra::resource::{AuthScheme, StepUpRequirement};
 
 let step_up = StepUpRequirement::new()
     .with_acr_values("urn:mfa")
@@ -97,13 +97,14 @@ if let Err(refusal) = step_up.check(&claims, AuthScheme::Bearer) {
 
 - **Cedar Policy (`policy`)**: Build a `CedarPolicyEngine` (`authkestra::policy::PolicyEngine`), wrap it in `Arc::new(PolicyGuard::new(engine))`, put it in state (`#[authkestra(store)]`), and extract `AuthPolicyGuard` in Axum/Actix handlers.
   - Note (`0.15.0+` #434): `DefaultPrincipalMapper` formats entity UIDs as `User::"{encoded_provider}:{encoded_external_id}"` (`:` and `%` percent-encoded).
-- **CAEP / SSF Receiver (`ssf`)**: Wire `SetVerifier` -> `PushReceiver::new(verifier).with_handler(Arc::new(SessionRevocationHandler::new(session_store)))` and mount `ssf_axum_router(receiver)` (or `ssf_actix_scope`). Implement `SessionSubjectResolver` (`.with_resolver(...)`) to revoke user-scoped subjects (`iss_sub`, `email`), because `SessionRevocationHandler` fails closed on user-scoped events without a resolver.
+- **CAEP / SSF Receiver (`ssf`)**: Wire `SetVerifier` -> `PushReceiver::new(verifier).with_handler(Arc::new(SessionRevocationHandler::new(session_store)))` and mount `ssf_axum_router(receiver)` (or `ssf_actix_scope`). Implement `SessionSubjectResolver` (`.with_resolver(...)`) to revoke user-scoped subjects (`iss_sub`, `email`), because `SessionRevocationHandler` fails closed on user-scoped events without a resolver. In `0.16.0+` (#455), `authkestra-ssf` uses `jsonwebtoken 12`, so `DecodingKey::from_secret(...)` returns `Result` (unwrap with `?` or `.expect(...)`).
 
 ## 7. Clock Skew (`leeway`) & `nbf`
 
 `ValidationConfig` enforces `nbf` validation (`0.15.0+` #426) and applies a 60-second clock-skew leeway (`authkestra_engine::token::DEFAULT_LEEWAY_SECS`) to `exp` and `nbf`. In unit tests checking immediate token expiration, chain `.leeway(0)`.
 
-## 8. Reference Examples (`authkestra-v0.15.1`)
+## 8. Reference Examples (`authkestra-v0.16.3`)
 
 - Single-strategy resource server: `crates/authkestra/examples/axum_resource_server.rs`
 - Chained strategies (`Guard`): `crates/authkestra/examples/axum_resource_server_strategy.rs`
+- OIDC + DPoP + RFC 9470 step-up: `crates/authkestra/examples/axum_oidc_dpop_stepup.rs`

@@ -5,7 +5,7 @@ description: Secure Model Context Protocol (MCP) servers and AI agent tools in R
 
 # Securing AI Agent Tools with `authkestra-mcp`
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 Enable `features = ["axum", "mcp", "memory"]` (or `["actix", "mcp", "memory"]`) on `authkestra`, and add `"policy"` if you also want Cedar ABAC tool enforcement.
 
@@ -77,7 +77,7 @@ let token = ctx
     .map_err(|e| McpError::Execution(format!("vault error: {e}")))?;
 ```
 
-Tokens are namespaced by identity (`provider_id` + `external_id`) so cross-identity leakage is prevented (`0.15.0` #424).
+Tokens are namespaced by identity (`provider_id` + `external_id`) so cross-identity leakage is prevented (`0.15.0` #424). For keeping local `.mcp.json` and `.env` credentials out of plaintext files, see the `authkestra-vault` skill (`akv`).
 
 ## 3. Wiring `McpRouter`, RFC 9728 Metadata & Axum/Actix
 
@@ -119,6 +119,16 @@ By default, `allow_unverified_identity_header` is **`false`**. The Axum/Actix MC
 
 Only call `.allow_unverified_identity_header(true)` on `McpRouter::builder(...)` in isolated local development or test harnesses — never in production.
 
-## 5. Reference Example (`authkestra-v0.15.1`)
+## 5. JSON-RPC Error Codes (`authkestra_mcp::protocol`)
+
+| Code | Constant | Meaning |
+| --- | --- | --- |
+| `-32001` | `RPC_STEP_UP_REQUIRED` | No approved execution proof exists for a `HumanApproved` tool call. |
+| `-32002` | `RPC_UNAUTHORIZED` | Missing/invalid identity or insufficient scope. |
+| `-32003` | `RPC_PARAMETER_MISMATCH` | Recomputed JCS digest (`SHA-256(session_id:tool_name:JCS(args):expires_at)`) differs from the approved digest. |
+| `-32004` | `RPC_TOKEN_REPLAY_OR_EXPIRED` | Single-use execution token was already consumed via `AtomicConsume` or expired. |
+| `-32602` | `RPC_INVALID_PARAMS` | Malformed params or JCS round-trip failure (for example `{"x":1}` changed to `{"x":-0.0}`). The router consumes the execution token before this check, so a `-32602` failure also spends the token. |
+
+## 6. Reference Example (`authkestra-v0.16.3`)
 
 - Full Axum MCP server (Public + Scoped + HumanApproved + Vault + RFC 9728): `crates/authkestra/examples/axum_mcp_server.rs`

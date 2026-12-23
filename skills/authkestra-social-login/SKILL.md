@@ -5,7 +5,7 @@ description: Add GitHub, Google, Discord, or custom OAuth2 and OIDC login to a R
 
 # OAuth2, OIDC & Social Login in Authkestra
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 Authkestra ships concrete providers for GitHub, Google, and Discord (`features = ["github", "google", "discord"]`), a background-cached OIDC Discovery client (`features = ["oidc"]`), and a simple `OAuthProvider` trait for any custom OAuth2 provider.
 
@@ -71,7 +71,9 @@ struct AppState {
 
 let engine = Authkestra::builder()
     .provider(OAuth2Flow::new(github))
-    .jwt_secret(b"your-256-bit-secret-key-at-least-32-bytes-long")
+    // In 0.16.0+ (#455, jsonwebtoken 12), `jwt_secret` returns `Result<_, AuthError>`
+    // because empty HMAC secrets are rejected. Use `?` or `.expect(...)`.
+    .jwt_secret(b"your-256-bit-secret-key-at-least-32-bytes-long")?
     .build();
 
 let app = axum::Router::new()
@@ -102,7 +104,7 @@ let engine = Authkestra::builder()
     .build();
 ```
 
-## 4. Reference Examples (`authkestra-v0.15.1`)
+## 4. Reference Examples (`authkestra-v0.16.3`)
 
 - Stateful GitHub OAuth: `crates/authkestra/examples/axum_oauth2_github.rs`
 - Stateless OAuth (JWT): `crates/authkestra/examples/axum_oauth_stateless.rs`

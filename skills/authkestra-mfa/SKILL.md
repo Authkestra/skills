@@ -5,7 +5,7 @@ description: Add Passkeys (WebAuthn), TOTP, Magic Links, Email/SMS OTP, Recovery
 
 # Passwordless, Step-Up MFA, Re-Proof Gating & Device Signatures
 
-Targets `authkestra` **0.15.x** (`0.15.1`).
+Targets `authkestra` **0.16.x** (`0.16.3`).
 
 ## 1. Re-Proof Gating (`ReproofRequirement` — Mandatory for Enrolment in `0.13+`)
 
@@ -19,6 +19,7 @@ let gate = ReproofRequirement::new(300)
     .require_step_up(method.has_enrolled(&session.identity.external_id).await?);
 ```
 
+- **What it checks (and does not):** `ReproofRequirement` validates `IDENTITY_ATTR_AUTH_TIME` and optional step-up attributes already recorded on `&Identity` rather than launching a new factor ceremony itself.
 - **Note for tests**: An `Identity` constructed manually in a test must have `IDENTITY_ATTR_AUTH_TIME` set in `identity.attributes` (to a recent Unix timestamp string), or `gate.check(&identity)` fails closed with `ReproofFailure::FreshnessUnknown`!
 
 ## 2. Passkeys (`features = ["webauthn"]`)
@@ -86,12 +87,13 @@ let result = engine.authenticate(AuthInput::MfaChallenge {
   - Factor-agnostic look-up secret authenticator (`RecoveryCodeAuthMethod::new(cred_store)`).
   - `method.generate(&session.identity, &gate, 10).await?` returns 10 single-use codes (`XXXX-XXXX-XXXX-XXXX`).
   - Redeem with `AuthInput::RecoveryCode { user_id, code }`.
+- **HTTP Contract (`0.15.2+`, #450)**: See `docs/passwordless-http-shapes.md` and `crates/authkestra/examples/axum_passwordless_server.rs` at tag `authkestra-v0.16.3` for canonical request/response shapes and runnable server flows.
 
 ## 5. Device-Bound Signatures (`features = ["devsig"]`, Profile v1 in `0.15+`)
 
 `authkestra-devsig` verifies per-request proof-of-possession (`X-Signature` signed by the device private key over method, path, query hash `qsh`, and SHA-256 body digest `bdh`, paired with `X-Attestation` signed by `authkestra-op`).
 
-In `0.15.0+` (#440), `devsig` implements **profile v1** (`docs/rfc-014-devsig-profile-v1.md`) with shared conformance vectors:
+In `0.15.0+` (#440), `devsig` implements **profile v1** (`docs/rfc-014-devsig-profile-v1.md`) with shared conformance vectors at `crates/authkestra-devsig/conformance/devsig-profile-v1/` (#450):
 
 ```rust
 use authkestra::axum::devsig::{refusal_response, AuthDeviceSignature, DeviceSignatureLayer};
@@ -105,7 +107,8 @@ let devsig = DevSig::builder()
     .build();
 ```
 
+- **Production replay store (`0.16.1+`, #460)**: Replace `InMemoryReplayStore` with `authkestra_store_sqlx::SqlxReplayStore` (`authkestra-store-sqlx = { version = "0.16", features = ["devsig", "postgres"] }`, or `"mysql"` / `"sqlite"`). Call `.migrate().await?` on startup and `.cleanup_expired().await` periodically.
 - **Key Roles & Step-Up**: `att` is a JSON object (`{"status": "active", "role": "user_present" | "ambient"}`). Check `identity.key_role()`: only exact `"user_present"` returns `KeyRole::UserPresent`; absent or unknown values fall back safely to `KeyRole::Ambient`. High-value handlers can reject ambient keys with `refusal_response(Refusal::insufficient_user_authentication())` (`401` + `WWW-Authenticate: DeviceSignature error="insufficient_user_authentication"`), or revoked devices with `refusal_response(Refusal::device_revoked())` (`403`).
 - **Strict `qsh` / `bdh` Rule**: `qsh` and `bdh` must be present *if and only if* the request has a query or body — stray `qsh` or `bdh` is refused (`query_mismatch` / `body_mismatch`).
 - **Wire Refusals**: All adapter refusals emit JSON `{"error":"<code>"}` (`application/json`) plus `WWW-Authenticate: DeviceSignature error="<code>"` on `401`.
-- **Example (`authkestra-v0.15.1`)**: `crates/authkestra/examples/axum_devsig/main.rs` and `crates/authkestra/examples/axum_mfa_server.rs`.
+- **Examples (`authkestra-v0.16.3`)**: `crates/authkestra/examples/axum_devsig/main.rs`, `crates/authkestra/examples/axum_devsig_interop.rs`, and `crates/authkestra/examples/axum_mfa_server.rs`.

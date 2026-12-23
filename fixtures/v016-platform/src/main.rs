@@ -1,5 +1,5 @@
-//! Compiles the v0.15.x APIs documented in authkestra-op, authkestra-resource-server,
-//! authkestra-mcp, and authkestra-mfa (devsig profile v1) against crates.io.
+//! Compiles the v0.16.x APIs documented in authkestra-op, authkestra-resource-server,
+//! authkestra-mcp, authkestra-store, and authkestra-mfa (devsig profile v1) against crates.io.
 
 use std::sync::Arc;
 
@@ -18,18 +18,21 @@ use authkestra::devsig::{
 };
 use authkestra::mcp::{
     EncryptedKvTokenVault, McpRouter, McpSecurityTier, ProtectedResourceMetadata, ToolCallResult,
-    ToolContext, ToolDefinition,
+    ToolContext, ToolDefinition, RPC_INVALID_PARAMS, RPC_PARAMETER_MISMATCH, RPC_STEP_UP_REQUIRED,
+    RPC_TOKEN_REPLAY_OR_EXPIRED, RPC_UNAUTHORIZED,
 };
 use authkestra::op::{
+    attestation::KeyRole as OpKeyRole,
     client::{ClientRegistration, GrantType},
     config::OpConfig,
     store::CompositeOpStore,
     Op,
 };
 use authkestra::policy::{MemoryResourceLoader, PolicyEngine};
+use authkestra::resource::{jwt::JwtStrategy, jwt::ValidationConfig, Guard, PolicyGuard};
 use authkestra::ssf::{InMemorySetReplayGuard, PushReceiver, SessionRevocationHandler, SetVerifier};
 use authkestra::Authkestra;
-use authkestra_resource::{jwt::JwtStrategy, jwt::ValidationConfig, Guard, PolicyGuard};
+use authkestra_store_sqlx::SqlxReplayStore;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::Router;
@@ -55,7 +58,8 @@ fn main() {
     // 1. SessionConfig::new vs default CSPRNG key
     let _session_cfg = SessionConfig::new([7u8; 32]);
 
-    // 2. OP + DPoP-Nonce + ClientRegistration.allowed_audiences
+    // 2. OP + DPoP-Nonce + ClientRegistration.allowed_audiences + OP KeyRole
+    let _op_key_role = OpKeyRole::UserPresent;
     let nonces = DpopNonces::new(b"0123456789abcdef0123456789abcdef", DEFAULT_NONCE_WINDOW);
     #[allow(deprecated)]
     let _client = ClientRegistration {
@@ -77,9 +81,11 @@ fn main() {
     )
     .with_dpop_nonces(nonces.clone());
 
+    // 0.16.0+ (#455): jwt_secret returns Result<EngineBuilder<..>, AuthError>
     let engine = Authkestra::builder()
         .session_store(Arc::new(MemoryStore::new()))
         .jwt_secret(b"0123456789abcdef0123456789abcdef")
+        .expect("non-empty JWT secret")
         .build();
 
     let op = Op::builder()
@@ -102,7 +108,7 @@ fn main() {
         .merge(op.op_axum_router())
         .with_state(authkestra::axum::op::OpState(op));
 
-    // 3. Resource server + DPoP-Nonce + StepUpRequirement + Cedar PolicyGuard + SSF
+    // 3. Resource server + DPoP-Nonce + StepUpRequirement + Cedar PolicyGuard + SSF (jsonwebtoken 12)
     let validation = ValidationConfig::builder()
         .jwks_url("https://auth.example.com/jwks.json")
         .issuer("https://auth.example.com")
@@ -127,10 +133,11 @@ fn main() {
     );
     let policy_guard = Arc::new(PolicyGuard::new(policy_engine.clone()));
 
+    // jsonwebtoken 12: DecodingKey::from_secret returns Result
     let verifier = SetVerifier::builder("https://auth.example.com")
         .audience("https://api.example.com/ssf")
         .algorithms([Algorithm::HS256])
-        .key(DecodingKey::from_secret(b"demo-ssf-key-only-for-builder-setup"))
+        .key(DecodingKey::from_secret(b"demo-ssf-key-only-for-builder-setup").expect("non-empty secret"))
         .replay_guard(Arc::new(InMemorySetReplayGuard::new(
             std::time::Duration::from_secs(3600),
         )))
@@ -164,7 +171,14 @@ fn main() {
         .route("/signed", post(signed_action))
         .layer(DeviceSignatureLayer::from(devsig));
 
-    // 5. MCP Router + EncryptedKvTokenVault + PolicyEngine
+    // 5. MCP Router + EncryptedKvTokenVault + PolicyEngine + RPC error code constants
+    let _rpc_codes = [
+        RPC_STEP_UP_REQUIRED,
+        RPC_UNAUTHORIZED,
+        RPC_PARAMETER_MISMATCH,
+        RPC_TOKEN_REPLAY_OR_EXPIRED,
+        RPC_INVALID_PARAMS,
+    ];
     let vault = Arc::new(EncryptedKvTokenVault::new(
         Arc::new(MemoryStore::new()),
         [1u8; 32],
@@ -190,6 +204,21 @@ fn main() {
     let _mcp_router: Router<()> = Router::new()
         .merge(mcp_axum_router::<Arc<McpRouter>>("/mcp"))
         .with_state(Arc::new(mcp));
+}
+
+#[allow(dead_code)]
+async fn wire_sqlx_replay(pool: sqlx::SqlitePool) {
+    let replay_store = SqlxReplayStore::new(pool);
+    let _ = replay_store.migrate().await;
+    let _ = replay_store.cleanup_expired().await;
+    let _devsig = DevSig::builder()
+        .config(VerifierConfig::profile_v1(
+            ["https://auth.example.com"],
+            "https://api.example.com",
+        ))
+        .jwks(Arc::new(IssuerJwks::new()))
+        .replay_store(Arc::new(replay_store))
+        .build();
 }
 
 async fn protected(
