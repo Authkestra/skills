@@ -7,7 +7,7 @@
 [![Single-File Corpus](https://img.shields.io/badge/corpus-llms--full.txt-orange)](https://docs.authkestra.com/llms-full.txt)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](https://github.com/Authkestra/authkestra)
 
-Official Claude Code and AI agent skill pack for integrating and orchestrating **[Authkestra](https://authkestra.com)**, the compile-time safe identity and AI agent authorization engine for Rust.
+Official Claude Code and AI agent skill pack for integrating and orchestrating **[Authkestra](https://authkestra.com)**, the in-process auth, OAuth 2.1/OIDC, passkeys, and MCP tool-approval engine for Rust.
 
 Authkestra is an embedded composition library: nothing works until you have picked the right Cargo feature flags, satisfied the typestate builder (`Engine<S, T>`), implemented storage traits against your own database, and wired adapter extractors. These skills equip coding agents with exact architectural knowledge, eliminating hallucinations and runtime security pitfalls.
 
